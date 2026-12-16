@@ -18,8 +18,8 @@ function viewInicio(){
   if(allowed('hoje')){const n=tasks.filter(t=>!t.arquivada&&!done(t.status)&&t.vencimento&&t.vencimento<=today()).length;if(n)pending.push(['hoje','today',n+' tarefa(s) até hoje','Abra o dia para executar ou reagendar']);}
   if(allowed('manutobrig')){const n=manutObrig.filter(m=>m.proxima&&m.proxima<=today()).length;if(n)pending.push(['manutobrig','shieldCheck',n+' manutenção(ões) no prazo ou vencida(s)','Confira os laudos e responsáveis']);}
   if(allowed('notas')){const n=notas.filter(n=>nfStatus(n)==='Vencida').length;if(n)pending.push(['notas','invoice',n+' nota(s) fiscal(is) vencida(s)','Confira a próxima ação e o responsável']);}
-  if(session?.id==='u1'){const n=brigNCAbertas('c1').length;if(n)pending.unshift(['brigada','shieldCheck',n+' pendência(s) do check-list para sua gestão','Defina o atendimento, confira o serviço e registre a solução']);}
-  const card=([k,icon,label,detail],className='field-link')=>`<button type="button" class="${className}" onclick="go('${k}')">${ic(icon)}<span><strong>${esc(label)}</strong>${detail?`<small>${esc(detail)}</small>`:''}</span>${ic('chevR')}</button>`;
+  if(session?.id==='u1'){const pontos=brigNCAbertas('c1');if(pontos.length)pending.unshift(['brigada','shieldCheck',pontos.length+' pontos com pendência no check-list',pontos.reduce((total,p)=>total+p.qtd,0)+' peças não conformes · ver lista de pendências','abrirPendenciasBrigada()']);}
+  const card=([k,icon,label,detail,action],className='field-link')=>`<button type="button" class="${className}" onclick="${action||`go('${k}')`}">${ic(icon)}<span><strong>${esc(label)}</strong>${detail?`<small>${esc(detail)}</small>`:''}</span>${ic('chevR')}</button>`;
   $('#content').innerHTML=`<div class="field-home">
     <section class="field-welcome"><div class="field-eyebrow">${esc(day)}</div><h1>Olá, ${esc(session.nome.split(' ')[0])}.</h1><p>Seu espaço de trabalho · ${esc(session.role)}</p><span class="field-scope">${ic('lock')}${a?.fullRead?'Visão completa da administração':'Somente as áreas liberadas para você'}</span></section>
     ${card(primary,'field-primary')}
@@ -29,8 +29,11 @@ function viewInicio(){
     <button type="button" class="field-help" onclick="abrirSync()">${ic('cloud')}<span><strong>Seus registros ficam neste aparelho até o envio</strong><small>Toque para conferir a sincronização antes de encerrar o turno.</small></span>${ic('chevR')}</button>
   </div>`;
 }
+function fieldWorkTitle(key){
+  return ['hoje','rotina','afazeres','calendario','tarefas-adm','tarefas-gestor'].includes(key)?'Trabalho da equipe':'';
+}
 function fieldWorkTabs(){
-  const choices=[['hoje','Hoje'],['rotina','Rotinas'],['afazeres','Sem data'],['calendario','Calendário'],['tarefas-adm','Administrativas'],['tarefas-gestor','Gestão']];
+  const choices=[['hoje','Planejamento'],['rotina','Rotinas'],['afazeres','Sem data'],['calendario','Calendário'],['tarefas-adm','Administrativas'],['tarefas-gestor','Gestão']];
   if(!choices.some(([k])=>k===page)||document.querySelector('#workSwitch'))return;
   const nav=document.createElement('nav');nav.id='workSwitch';nav.className='field-work-switch';nav.setAttribute('aria-label','Visões do trabalho');
   nav.innerHTML=choices.filter(([k])=>scopeAllowed(k)).map(([k,l])=>`<button type="button" ${page===k?'aria-current="page"':''} onclick="go('${k}')">${l}</button>`).join('');

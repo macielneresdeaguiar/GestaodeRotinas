@@ -1352,7 +1352,7 @@ body.crit-open{overflow:hidden}
       <span id="syncBadge"></span>
       <button class="iconbtn searchbtn no-print" title="Buscar" onclick="openSearch()">
         <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20.5 20.5-4.2-4.2"/></svg></button>
-      <button class="iconbtn notifbtn no-print" title="Notificações" onclick="abrirNotifs()">
+      <button class="iconbtn notifbtn no-print" title="Notificações" aria-label="Notificações" onclick="abrirNotifs()">
         <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 1 0-12 0c0 5-2 6.5-2 6.5h16S18 14 18 9Z"/><path d="M13.7 20a2 2 0 0 1-3.4 0"/></svg>
         <span class="nbadge hidden" id="notifBadge">0</span></button>
       <div class="userchip">
@@ -2977,7 +2977,7 @@ function renderConteudo(){
     buildNav(); buildTabbar();
     return viewLeituras();
   }
-  $('#pageTitle').textContent=titles[page];
+  $('#pageTitle').textContent=fieldWorkTitle(page)||titles[page];
   if(page==='analises'){ return (apAtual&&apEditId!==null)?apRender(apAtual):viewAnalises() }
   if(page==='ocupacao'){ return viewOcupacao() }
   if(page==='locacao'){ return viewSalasLocacao() }
@@ -4003,31 +4003,44 @@ function hojeRange(){
   if(hojeFiltro==='semana'){const w=weekRange();return [w.start,w.end]}
   return [hojeData,hojeData];
 }
+let hojeFoco='';
 function viewHoje(){
   const [ini,fim]=hojeRange();
   /* Pendências de dias anteriores continuam à vista enquanto não forem
      concluídas — senão a tarefa do dia some ao virar a data. */
-  const atrasadas=hojeFiltro==='hoje'
-    ? avulsas().filter(t=>t.dataProgramada<ini&&t.status!=='Concluída'&&t.status!=='Cancelada')
-    : [];
-  let l=avulsas().filter(t=>t.dataProgramada>=ini&&t.dataProgramada<=fim);
-  if(condoFilter!=='all') l=l.filter(t=>t.condoId===condoFilter||t.condoId==='geral');
-  if(hojeStatus) l=l.filter(t=>t.status===hojeStatus);
+  const abertas=t=>t.status!=='Concluída'&&t.status!=='Cancelada';
+  const semResponsavel=t=>abertas(t)&&!String(t.responsavel||'').trim()&&!t.delegadoPara;
+  const escopo=avulsas().filter(t=>condoFilter==='all'||t.condoId===condoFilter||t.condoId==='geral');
+  const periodo=escopo.filter(t=>t.dataProgramada>=ini&&t.dataProgramada<=fim);
+  const atrasadasHoje=escopo.filter(t=>t.dataProgramada&&t.dataProgramada<ini&&abertas(t));
+  const anteriores=hojeFiltro==='hoje'?atrasadasHoje:[];
+  const mostrar=t=>(!hojeStatus||t.status===hojeStatus)&&(hojeFoco!=='semResponsavel'||semResponsavel(t));
+  const atrasadas=hojeFoco==='periodo'?[]:anteriores.filter(mostrar);
+  const l=hojeFoco==='atrasadas'?[]:periodo.filter(mostrar);
   l.sort((a,b)=>(a.dataProgramada+(a.horario||'99:99')).localeCompare(b.dataProgramada+(b.horario||'99:99'))
     ||PRIOS4.indexOf(b.prioridade)-PRIOS4.indexOf(a.prioridade));
   const tabs=[['hoje','Hoje'],['amanha','Amanhã'],['depois','Depois de Amanhã'],['semana','Esta Semana'],['data','Data Específica']];
   const done=l.filter(t=>t.status==='Concluída').length;
-  const cnt=st=>avulsas().filter(t=>t.dataProgramada>=ini&&t.dataProgramada<=fim&&t.status===st).length;
+  const cnt=st=>l.filter(t=>t.status===st).length;
+  const focos=[
+    ['', 'Tudo',periodo.length+anteriores.length],
+    ['periodo',hojeFiltro==='hoje'?'Tarefas de hoje':'No período',periodo.length],
+    ...(hojeFiltro==='hoje'?[['atrasadas','Atrasadas',anteriores.length]]:[]),
+    ['semResponsavel','Sem responsável',[...periodo,...anteriores].filter(semResponsavel).length]
+  ];
   $('#content').innerHTML=`
     <div class="toolbar no-print">
-      <div class="viewtabs">${tabs.map(t=>`<button class="${hojeFiltro===t[0]?'active':''}" onclick="hojeFiltro='${t[0]}';render()">${t[1]}</button>`).join('')}</div>
-      ${hojeFiltro==='data'?`<input type="date" value="${hojeData}" onchange="hojeData=this.value;render()">`:''}
-      <select onchange="hojeStatus=this.value;render()">${opt(['','Pendente','Em Andamento','Concluída','Cancelada'],hojeStatus,'Status')}</select>
+      <div class="viewtabs">${tabs.map(t=>`<button class="${hojeFiltro===t[0]?'active':''}" onclick="hojeFiltro='${t[0]}';hojeFoco='';render()">${t[1]}</button>`).join('')}</div>
+      ${hojeFiltro==='data'?`<input type="date" aria-label="Data do planejamento" value="${hojeData}" onchange="hojeData=this.value;render()">`:''}
+      <select aria-label="Status da tarefa" onchange="hojeStatus=this.value;render()">${opt(['','Pendente','Em Andamento','Concluída','Cancelada'],hojeStatus,'Status')}</select>
       <div class="spacer"></div>
       ${P().create?`<button class="btn" onclick="formHoje()">+ Nova Tarefa do Dia</button>`:''}
     </div>
+    <div class="toolbar no-print" style="flex-wrap:wrap" role="group" aria-label="Prioridades das tarefas">
+      ${focos.map(([id,label,quantidade])=>`<button class="btn sm ${hojeFoco===id?'':'ghost'}" aria-pressed="${hojeFoco===id}" onclick="hojeFoco='${id}';hojeStatus='';render()">${label} (${quantidade})</button>`).join('')}
+    </div>
     <div class="grid metrics" style="margin-bottom:14px">
-      <div class="card metric"><div class="lbl">No período</div><div class="val">${l.length}</div>
+      <div class="card metric"><div class="lbl">Tarefas no período exibidas</div><div class="val">${l.length}</div>
         <div class="sub">${fmt(ini)}${ini!==fim?' a '+fmt(fim):''}</div>
         <div class="progress"><div style="width:${l.length?done/l.length*100:0}%"></div></div></div>
       <div class="card metric amber"><div class="lbl">Pendentes</div><div class="val">${cnt('Pendente')}</div></div>
@@ -4037,7 +4050,7 @@ function viewHoje(){
     <div class="feed-item blue" style="margin-bottom:14px"><div>ℹ</div><div>
       <div class="ft">Tarefas avulsas do dia</div>
       <div class="fd">Itens criados aqui são pontuais: ao concluir, registram data/hora e autor e <b>nunca</b> geram repetição automática. Aparecem no Dashboard, no Calendário e na lista de Pendentes.</div></div></div>
-    ${(()=>{const lt=leituras.filter(x=>x.status!=='Registrada'&&x.data>=ini&&x.data<=fim&&P().condos.includes(x.condoId)
+    ${(()=>{if(hojeFoco==='atrasadas'||hojeFoco==='semResponsavel')return '';const lt=leituras.filter(x=>x.status!=='Registrada'&&x.data>=ini&&x.data<=fim&&P().condos.includes(x.condoId)
         &&(condoFilter==='all'||x.condoId===condoFilter));
       return lt.length?`<div class="section-title" style="margin-top:0"><h3>${ic('water')} Leituras programadas no período</h3></div>
         ${lt.map(x=>`<div class="check" style="border-left:4px solid #0369a1">
@@ -4087,7 +4100,7 @@ function viewHoje(){
         <button class="btn ghost sm" onclick="openTask('${t.id}')">Detalhes</button>
         ${canDelete(t)?`<button class="btn danger sm" onclick="delAvulsa('${t.id}')">Excluir</button>`:''}
       </div></div>`).join('')
-      :'<div class="card empty">Nenhuma tarefa avulsa neste período. Use [+ Nova Tarefa do Dia].</div>'}`;
+      :(atrasadas.length?'':'<div class="card empty">Nenhuma tarefa avulsa para os filtros selecionados.</div>')}`;
 }
 /* Puxa a pendência para hoje — o caminho mais comum quando algo não saiu no dia. */
 function avulsaParaHoje(id){
@@ -6589,7 +6602,7 @@ function searchAll(q){
   if(q.length<2) return out;
   const hit=s=>String(s||'').toLowerCase().includes(q);
   visibleTasks().forEach(t=>{ if(hit(t.titulo)||hit(t.procedimento))
-    out.push({ic:ic('checkCircle'),cat:'Tarefa',t:t.titulo,s:`${condoName(t.condoId)} · ${t.tipo} · venc. ${t.vencimento?fmt(t.vencimento):'—'}`,go:`openTask('${t.id}')`}) });
+    out.push({ic:ic('checkCircle'),cat:'Tarefa',t:t.titulo,s:`${condoName(t.condoId)} · ${t.tipo} · venc. ${t.vencimento?fmt(t.vencimento):'—'}`,go:()=>openTask(t.id)}) });
   notas.filter(n=>P().condos.includes(n.condoId)).forEach(n=>{ if(hit(n.empresa)||hit(n.servico)||hit(n.insumo)||hit(n.competencia))
     out.push({ic:ic('invoice'),cat:'Nota Fiscal',t:`${n.empresa} — ${n.servico}`,s:`${condoName(n.condoId)} · ${n.insumo} · ${n.competencia}`,go:`goNota('${n.id}')`}) });
   prestadores.filter(p=>P().condos.includes(p.condoId)).forEach(p=>{ if(hit(p.empresa)||hit(p.servico)||hit(p.insumo))
@@ -12655,14 +12668,14 @@ function gerarNotificacoes(){
   ts.filter(x=>x.status==='Atrasada').forEach(x=>
     pushNotif('atraso','Tarefa atrasada: '+x.titulo,
       `${condoName(x.condoId)} · venceu em ${fmt(x.vencimento)} (${-diffDays(x.vencimento,today())} dia(s))`,
-      'alta',`openTask('${x.id}')`,x.id));
+      'alta',()=>openTask(x.id),x.id));
   ts.filter(x=>x.vencimento===t&&x.status!=='Concluída').forEach(x=>
     pushNotif('hoje','Vence hoje: '+x.titulo,`${condoName(x.condoId)} · ${x.responsavel||'sem responsável'}`,
-      'media',`openTask('${x.id}')`,x.id));
+      'media',()=>openTask(x.id),x.id));
   if(P().manutencao) apontamentos.filter(a=>a.status!=='Resolvido'&&a.prioridade==='Urgente'
     &&P().condos.includes(a.condoId)).forEach(a=>
     pushNotif('apont','Apontamento urgente: '+a.titulo,`${condoName(a.condoId)} · ${a.local}`,
-      'alta',`go('apontamentos')`,a.id));
+      'alta',()=>histApont(a.id),a.id));
   if(P().estoque) estoqueBaixo().forEach(i=>
     pushNotif('estoque',(i.qtd<=0?'Sem estoque: ':'Repor: ')+i.nome,
       `${i.qtd} ${i.unidade} · mínimo ${i.minimo}`, i.qtd<=0?'alta':'media',`go('estoque')`,i.id));
@@ -12672,19 +12685,19 @@ function gerarNotificacoes(){
   if(P().tipos.length){
     notas.filter(n=>nfStatus(n)==='Vencida').forEach(n=>
       pushNotif('nf','NF vencida: '+(n.empresa||n.servico||''),
-        `${condoName(n.condoId)} · venc. ${fmt(n.vencimento)}`,'alta',`go('notas')`,n.id));
+        `${condoName(n.condoId)} · venc. ${fmt(n.vencimento)}`,'alta',()=>goNota(n.id),n.id));
     leituras.filter(l=>leitStatusAuto(l)==='Atrasada').forEach(l=>
       pushNotif('leitura','Leitura pendente: '+(l.tipo==='agua'?'Água':'Energia'),
-        `${condoName(l.condoId)} · prevista para ${fmt(l.data)}`,'media',`go('leituras')`,l.id));
+        `${condoName(l.condoId)} · prevista para ${fmt(l.data)}`,'media',()=>formLeitura(l.id),l.id));
     leituras.filter(l=>{const f=farol(l);return f&&f.cor==='vermelho'}).forEach(l=>
       pushNotif('consumo','Consumo muito acima da média',
-        `${condoName(l.condoId)} · ${l.tipo==='agua'?'Água':'Energia'} em ${fmt(l.data)} · possível vazamento`,
-        'alta',`go('leituras')`,l.id));
+        `${condoName(l.condoId)} · ${l.tipo==='agua'?'Água':'Energia'} em ${fmt(l.data)} · ${l.tipo==='agua'?'verifique possível vazamento':'confira a medição e o consumo de energia'}`,
+        'alta',()=>formLeitura(l.id),l.id));
   }
   tasks.filter(t=>t.delegadoPara===session.id&&t.status!=='Concluída').forEach(t=>
     pushNotif('delegada','Tarefa delegada a você: '+t.titulo,
       `por ${t.delegadoPor||'—'} · ${condoName(t.condoId)} · prazo ${t.vencimento?fmt(t.vencimento):'sem data'}`,
-      'alta',`openTask('${t.id}')`,t.id));
+      'alta',()=>openTask(t.id),t.id));
   cleaningAddNotice();
   const ordem={alta:0,media:1,baixa:2};
   notifs.sort((a,b)=>ordem[a.prio]-ordem[b.prio]);
@@ -12696,6 +12709,7 @@ function atualizaSino(){
   const b=$('#notifBadge'); if(!b)return;
   const n=naoLidas();
   b.textContent=n>99?'99+':String(n);
+  b.closest?.('button')?.setAttribute('aria-label',n?`Notificações, ${n} não lidas`:'Notificações');
   if(b.classList){ n?b.classList.remove('hidden'):b.classList.add('hidden') }
 }
 function dispararDesktop(){
@@ -12708,21 +12722,48 @@ function dispararDesktop(){
   try{ new Notification(CFG.nomeEmpresa||'Rotinas Condominiais',
     {body:`${alta} item(ns) exigem atenção hoje.`, tag:'grc-diario'}) }catch(e){}
 }
-function abrirNotifs(){
-  const lista=notifs.length?notifs.map(n=>{
+function grupoNotificacao(n){
+  if(n.tipo==='apont')return 'urgentes';
+  if(n.tipo==='hoje')return 'hoje';
+  if(n.tipo==='atraso'||n.tipo==='nf')return 'vencidos';
+  return 'operacao';
+}
+const gruposNotificacao=[
+  ['urgentes','Urgentes'],['hoje','Vencem hoje'],['vencidos','Vencidos'],['operacao','Operação']
+];
+function abrirNotifs(filtro){
+  if(typeof filtro!=='string')filtro=gruposNotificacao.find(([id])=>
+    notifs.some(n=>!n.lida&&grupoNotificacao(n)===id))?.[0]||'todas';
+  const itens=notifs.filter(n=>filtro==='todas'||grupoNotificacao(n)===filtro);
+  const lista=itens.map(n=>{
     const cor=n.prio==='alta'?'red':n.prio==='media'?'amber':'blue';
-    return `<div class="feed-item ${cor}" style="cursor:pointer;${n.lida?'opacity:.55':''}"
-      onclick="marcarLida('${n.k}');${n.acao?n.acao.replace(/"/g,'&quot;')+';':''}closeModal()">
-      <div class="fi-ic">${ic(n.tipo==='atraso'?'alertCircle':n.tipo==='hoje'?'clock':
+    const index=notifs.indexOf(n);
+    const action=typeof n.acao==='string'?n.acao.replace(/"/g,'&quot;'):'';
+    return `<button type="button" class="feed-item ${cor}" style="width:100%;text-align:left;cursor:pointer;${n.lida?'opacity:.7':''}"
+      onclick="abrirItemNotificacao(${index});${action}">
+      <span class="fi-ic">${ic(n.tipo==='atraso'?'alertCircle':n.tipo==='hoje'?'clock':
         n.tipo==='apont'?'wrench':n.tipo==='estoque'?'box':n.tipo==='pedido'?'cart':
-        n.tipo==='nf'?'invoice':n.tipo==='consumo'?'water':n.tipo==='delegada'?'arrowRight':'bell')}</div>
-      <div style="flex:1"><div class="ft">${esc(n.titulo)}</div><div class="fd">${esc(n.desc)}</div></div>
-      ${n.lida?'':'<span class="ndot"></span>'}</div>`}).join('')
-    : `<div class="empty">${ic('checkCircle','ico-lg')}<div>Nenhuma pendência. Tudo em ordem.</div></div>`;
+        n.tipo==='nf'?'invoice':n.tipo==='consumo'?'water':n.tipo==='delegada'?'arrowRight':'bell')}</span>
+      <span style="flex:1"><span class="ft" style="display:block">${esc(n.titulo)}</span><span class="fd" style="display:block">${esc(n.desc)}</span></span>
+      ${n.lida?'':'<span class="ndot" aria-label="Não lida"></span>'}</button>`;
+  }).join('')||'<div class="empty">Nenhum aviso nesta categoria.</div>';
+  const botoes=[...gruposNotificacao,['todas','Todas']].map(([id,label])=>{
+    const total=notifs.filter(n=>!n.lida&&(id==='todas'||grupoNotificacao(n)===id)).length;
+    return `<button type="button" class="btn sm ${filtro===id?'':'ghost'}" aria-pressed="${filtro===id}"
+      onclick="abrirNotifs('${id}');document.getElementById('notifFiltro-${id}').focus()" id="notifFiltro-${id}">${label} (${total})</button>`;
+  }).join('');
   openModal('Notificações',
-    `<div style="max-height:60vh;overflow:auto">${lista}</div>`,
-    `<button class="btn ghost" onclick="marcarTodas()">${ic('check')}Marcar todas como lidas</button>
-     <button class="btn" onclick="closeModal()">Fechar</button>`);
+    `<div class="toolbar" role="group" aria-label="Categorias de avisos" style="flex-wrap:wrap">${botoes}</div>
+      <div class="muted" style="margin-bottom:8px">Os números indicam avisos não lidos.</div>
+      <div style="max-height:55vh;overflow:auto">${lista}</div>`,
+    `<button class="btn ghost" onclick="marcarTodas()">${ic('check')}Marcar todas como lidas</button>`);
+}
+function abrirItemNotificacao(index){
+  const n=notifs[index];
+  if(!n)return;
+  marcarLida(n.k);
+  closeModal();
+  if(typeof n.acao==='function')n.acao();
 }
 function marcarLida(k){
   const n=notifs.find(x=>x.k===k); if(n)n.lida=true;
@@ -15031,6 +15072,18 @@ function brigReincidentes(cid){
 
 /* ============ TELA — BRIGADA ============ */
 let brigSisSel='extintores', brigMesSel='', brigHistFiltro='abertas', brigHistSis='';
+let brigHistAndar='', brigHistRepetidas=false, brigHistLimite=50;
+function abrirPendenciasBrigada(){
+  brigHistFiltro='abertas';
+  brigHistSis='';
+  brigHistAndar='';
+  brigHistRepetidas=false;
+  brigHistLimite=50;
+  condoFilter='c1';
+  go('brigada');
+  const lista=document.getElementById('brigPendencias');
+  if(lista){lista.focus({preventScroll:true});lista.scrollIntoView({block:'start'});}
+}
 const BRIG_ESTADO_KEY='grc.brig.estado.v1';
 let _brigEstadoMem={};
 
@@ -15176,8 +15229,8 @@ function viewBrigada(){
 
   const cards=`<div class="grid metrics" style="margin-bottom:14px">
     <div class="card metric ${ciclo.concluido?'green':''}"><div class="lbl">${ic('clipboardCheck')}Check-lists do mês</div><div class="val">${prog.feitos}/${prog.total}</div><div class="sub">${ciclo.concluido?`100% concluído (1x/mês) · Próximo: ${esc(mesExtenso(ciclo.proxMes))}`:`${prog.pct}% concluído`}</div></div>
-    <div class="card metric ${an.totalNC?'red':'green'}"><div class="lbl">${ic('alert')}Peças não conformes</div><div class="val">${an.totalNC}</div><div class="sub">em aberto (até resolver)</div></div>
-    <div class="card metric"><div class="lbl">${ic('flame')}Pontos inspecionados</div><div class="val">${BRIG_INV.length}</div><div class="sub">da cobertura ao 4º subsolo</div></div>
+    <div class="card metric ${an.totalNC?'red':'green'}"><div class="lbl">${ic('alert')}Peças não conformes</div><div class="val">${an.totalNC}</div><div class="sub">em ${brigNCAbertas(cid,mes).length} pontos com pendência até ${esc(mesExtenso(mes))}</div></div>
+    <div class="card metric"><div class="lbl">${ic('flame')}Pontos cadastrados</div><div class="val">${BRIG_INV.length}</div><div class="sub">da cobertura ao 4º subsolo</div></div>
     <div class="card metric"><div class="lbl">${ic('shieldCheck')}Sistemas</div><div class="val">${BRIG_SISTEMAS.length}</div><div class="sub">combate a incêndio</div></div>
   </div>`;
 
@@ -15240,29 +15293,36 @@ function viewBrigada(){
   }).join('');
 
   /* Histórico de pendências do check-list (igual ao da ronda) */
-  const todasPend=brigHistoricoPendencias(cid,brigHistSis?{sistema:brigHistSis}:{});
-  const pendAbertas=todasPend.filter(x=>!x.resolvida);
-  const pendResolvidas=todasPend.filter(x=>!x.resolvida?false:true);
-  const listaHist=brigHistFiltro==='abertas'?pendAbertas:(brigHistFiltro==='resolvidas'?pendResolvidas:todasPend);
-  const cardHistorico=`<div class="card" style="margin-bottom:14px">
-    <div class="ap-faixa" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-      <span>${ic('clock')} HISTÓRICO DE PENDÊNCIAS DO CHECK-LIST</span>
-      <span class="rowact no-print" style="gap:4px;flex-wrap:wrap">
-        <select onchange="brigHistSis=this.value;render()" style="padding:2px 8px;font-size:11px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;color:#0d1b2e">
-          <option value="" ${!brigHistSis?'selected':''}>Todos os sistemas</option>
-          ${BRIG_SISTEMAS.map(s=>`<option value="${s.id}" ${brigHistSis===s.id?'selected':''}>Só ${esc(s.nome)}</option>`).join('')}
-        </select>
-        <button class="btn ${brigHistFiltro==='abertas'?'':'ghost'} sm" style="padding:2px 9px;font-size:11px" onclick="brigHistFiltro='abertas';render()">Pendentes (${pendAbertas.length})</button>
-        <button class="btn ${brigHistFiltro==='resolvidas'?'':'ghost'} sm" style="padding:2px 9px;font-size:11px" onclick="brigHistFiltro='resolvidas';render()">Resolvidas (${pendResolvidas.length})</button>
-        <button class="btn ${brigHistFiltro==='todas'?'':'ghost'} sm" style="padding:2px 9px;font-size:11px" onclick="brigHistFiltro='todas';render()">Todas (${todasPend.length})</button>
-        <button class="btn sm danger" style="padding:2px 9px;font-size:11px" onclick="brigPdfNC('${cid}','${mes}','${brigHistSis||''}')">${ic('print')} PDF ${brigHistSis?'só '+esc(brigSis(brigHistSis).nome):'Pendências'}</button>
-      </span>
+  const filtroHist={sistema:brigHistSis,andar:brigHistAndar};
+  const historico=brigHistoricoPendencias(cid,filtroHist);
+  const filtrarRepetidas=itens=>brigHistRepetidas?itens.filter(x=>x.cobrancas>0):itens;
+  const pendAbertas=filtrarRepetidas(brigNCAbertas(cid).filter(x=>
+    (!brigHistSis||x.insp.sistema===brigHistSis)&&(!brigHistAndar||String(x.insp.andar)===brigHistAndar)));
+  const pendResolvidas=filtrarRepetidas(historico.filter(x=>x.resolvida));
+  const listaHist=brigHistFiltro==='abertas'?pendAbertas:(brigHistFiltro==='resolvidas'?pendResolvidas:[...pendAbertas,...pendResolvidas]);
+  const cardHistorico=`<section id="brigPendencias" tabindex="-1" aria-label="Pendências do check-list" class="card" style="margin-bottom:14px">
+    <div class="ap-faixa">${ic('clock')} PENDÊNCIAS DO CHECK-LIST</div>
+    <div class="toolbar no-print" style="padding:12px;margin:0;flex-wrap:wrap">
+      <select aria-label="Sistema" onchange="brigHistSis=this.value;brigHistLimite=50;render()">
+        <option value="">Todos os sistemas</option>
+        ${BRIG_SISTEMAS.map(s=>`<option value="${s.id}" ${brigHistSis===s.id?'selected':''}>${esc(s.nome)}</option>`).join('')}
+      </select>
+      <select aria-label="Andar" onchange="brigHistAndar=this.value;brigHistLimite=50;render()">
+        <option value="">Todos os andares</option>
+        ${andares.map(a=>`<option value="${esc(a.id)}" ${brigHistAndar===String(a.id)?'selected':''}>${esc(a.nome)}</option>`).join('')}
+      </select>
+      <select aria-label="Situação" onchange="brigHistFiltro=this.value;brigHistLimite=50;render()">
+        <option value="abertas" ${brigHistFiltro==='abertas'?'selected':''}>Em aberto (${pendAbertas.length})</option>
+        <option value="resolvidas" ${brigHistFiltro==='resolvidas'?'selected':''}>Resolvidas (${pendResolvidas.length})</option>
+        <option value="todas" ${brigHistFiltro==='todas'?'selected':''}>Todas (${pendAbertas.length+pendResolvidas.length})</option>
+      </select>
+      <label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" ${brigHistRepetidas?'checked':''} onchange="brigHistRepetidas=this.checked;brigHistLimite=50;render()"> Só falhas reconfirmadas</label>
     </div>
     <div class="tablewrap"><table class="ap-tb"><thead><tr>
       <th>DATA</th><th>LOCAL</th><th>SISTEMA</th><th>PONTO / O QUE FOI ENCONTRADO</th>
       <th>SITUAÇÃO</th><th>RESPONSÁVEL</th><th style="text-align:right">AÇÕES</th>
     </tr></thead><tbody>
-      ${listaHist.slice(0,50).map(h=>`<tr>
+      ${listaHist.slice(0,brigHistLimite).map(h=>`<tr>
         <td>${fmt(h.insp.data)}${h.insp.hora?'<div class="muted" style="font-size:11px">'+esc(h.insp.hora)+'</div>':''}</td>
         <td><b>${esc(brigAndarNome(h.insp.andar))}</b></td>
         <td>${esc(brigSis(h.insp.sistema).nome)}</td>
@@ -15282,7 +15342,11 @@ function viewBrigada(){
         </div></td>
       </tr>`).join('')||`<tr><td colspan="7" class="muted">Nenhuma pendência ${brigHistFiltro==='abertas'?'em aberto':(brigHistFiltro==='resolvidas'?'resolvida':'registrada')} no histórico.</td></tr>`}
     </tbody></table></div>
-  </div>`;
+    <div class="toolbar no-print" style="padding:12px;margin:0">
+      <span>Exibindo ${Math.min(listaHist.length,brigHistLimite)} de ${listaHist.length} pontos</span>
+      ${listaHist.length>brigHistLimite?' <button class="btn ghost sm" onclick="brigHistLimite+=50;render()">Mostrar mais</button>':''}
+    </div>
+  </section>`;
 
   const cardPorAndar=`<div class="card" style="margin-bottom:14px">
       <div class="ap-faixa">${ic('clipboardCheck')} CHECK-LIST POR ANDAR</div>
