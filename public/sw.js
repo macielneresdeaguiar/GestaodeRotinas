@@ -2,7 +2,7 @@
    Objetivo: o app abrir e funcionar sem internet (subsolo, casa de máquinas).
    Os DADOS ficam no localStorage do aparelho; aqui cuidamos só de ter o
    aplicativo em si disponível offline. */
-const VER   = 'grc-v36-vendas-custas-sgq';
+const VER   = 'grc-v37-cache-offline';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './mobile.css', './mobile.js', './access-client.js', './field-ui.js', './workflow.js', './cleaning.js', './cleaning.css', './billing-model.js', './billing.js', './billing.css',
   './icones/icone-192.png', './icones/icone-512.png',
   './icones/apple-touch-icon.png'];
@@ -18,7 +18,7 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys()
-      .then(ks => Promise.all(ks.filter(k => k !== VER).map(k => caches.delete(k))))
+      .then(ks => Promise.all(ks.filter(k => k.startsWith('grc-') && k !== VER).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -52,14 +52,18 @@ self.addEventListener('fetch', e => {
     try {
       const r = await redeComPrazo(req, 4000);
       if (r && r.ok) {
-        cache.put(req, r.clone());
+        try {
+          await cache.put(req, r.clone());
+        } catch {
+          // Uma falha de armazenamento não impede a resposta da rede.
+        }
         return r;
       }
       if (navegando) throw new Error('HTTP ' + (r ? r.status : 0));
       return r;
     } catch (err) {
       const guardado = await cache.match(req) ||
-                       await caches.match(req, { ignoreSearch: true }) ||
+                       await cache.match(req, { ignoreSearch: true }) ||
                        (navegando ? await cache.match('./index.html') ||
                                     await cache.match('./') ||
                                     await caches.match('./index.html', { ignoreSearch: true }) ||
